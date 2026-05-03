@@ -10,7 +10,6 @@ import {
   View, Text, StyleSheet, TouchableOpacity,
   Animated, ScrollView, Alert, TextInput,
 } from 'react-native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
@@ -18,7 +17,10 @@ import uuid from 'react-native-uuid';
 
 import { useToast } from '../components/Toast';
 import { useGestures } from '../context/GestureContext';
-import { normalizeLandmarks, landmarksToVector, averageSamples } from '../engine/gestureEngine';
+import {
+  normalizeLandmarks, landmarksToVector,
+  buildRobustReferenceVector,
+} from '../engine/gestureEngine';
 import LandmarkDetector from '../components/LandmarkDetector';
 import { TopBar, GlassCard, GradientButton, InputField } from '../components/UI';
 import { Colors, Typography, Spacing, Radii } from '../styles/theme';
@@ -28,7 +30,6 @@ const REQUIRED_SAMPLES = 5;
 const EMOJI_OPTIONS = ['✋', '🤚', '👋', '🖐️', '✌️', '🤞', '🤟', '🤘', '👆', '👇', '👉', '👈', '👍', '👎', '✊', '🤛', '🤜', '🙏', '🤲', '🫶'];
 
 export default function AddGestureScreen({ navigation }) {
-  const [permission] = useCameraPermissions();
   const { addGesture } = useGestures();
   const { showToast } = useToast();
 
@@ -36,12 +37,11 @@ export default function AddGestureScreen({ navigation }) {
   const [label, setLabel] = useState('');
   const [hindiLabel, setHindiLabel] = useState('');
   const [emoji, setEmoji] = useState('✋');
-  const [samples, setSamples] = useState([]);
-  const [capturing, setCapturing] = useState(false);
-  const [currentLM, setCurrentLM] = useState(null);
-  const [saving, setSaving] = useState(false);
+  const [samples,    setSamples]    = useState([]); // raw landmark arrays
+  const [capturing,  setCapturing]  = useState(false);
+  const [currentLM,  setCurrentLM]  = useState(null);
+  const [saving,     setSaving]     = useState(false);
 
-  const cameraRef = useRef(null);
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const progressAnim = useRef(new Animated.Value(0)).current;
 
@@ -61,17 +61,14 @@ export default function AddGestureScreen({ navigation }) {
       Alert.alert('No hand detected', 'Make sure your hand is visible in the frame.');
       return;
     }
-    const normalized = normalizeLandmarks(currentLM);
-    if (!normalized) return;
-    const vec = landmarksToVector(normalized);
-
-    const newSamples = [...samples, vec];
+    // Store the raw landmark array (not the vector) so we can do
+    // outlier-rejected averaging at save time (Phase 4.1).
+    const newSamples = [...samples, currentLM];
     setSamples(newSamples);
     animateCapture();
 
-    // Animate progress bar
     Animated.timing(progressAnim, {
-      toValue: newSamples.length / REQUIRED_SAMPLES,
+      toValue:  newSamples.length / REQUIRED_SAMPLES,
       duration: 300,
       useNativeDriver: false,
     }).start();
@@ -87,18 +84,27 @@ export default function AddGestureScreen({ navigation }) {
       return;
     }
     setSaving(true);
-    const averaged = averageSamples(samples);
-    if (!averaged) { setSaving(false); return; }
+
+    let landmark_data;
+    try {
+      // Phase 4.1: outlier-rejected centroid from raw samples
+      landmark_data = buildRobustReferenceVector(samples);
+    } catch (e) {
+      Alert.alert('Recording error', e.message);
+      setSaving(false);
+      return;
+    }
 
     const gesture = {
-      gesture_id: uuid.v4(),
-      label: label.trim(),
-      hindi_label: hindiLabel.trim() || undefined,
+      gesture_id:    uuid.v4(),
+      label:         label.trim(),
+      hindi_label:   hindiLabel.trim() || undefined,
       emoji,
-      type: 'custom',
-      landmark_data: averaged,
-      usage_count: 0,
-      created_at: Date.now(),
+      type:          'custom',
+      landmark_data, // 63-float robust centroid
+      raw_samples:   samples, // original raw landmark arrays
+      usage_count:   0,
+      created_at:    Date.now(),
     };
 
     await addGesture(gesture);
@@ -171,8 +177,8 @@ export default function AddGestureScreen({ navigation }) {
   if (step === 1) {
     return (
       <View style={styles.container}>
-        <CameraView ref={cameraRef} style={StyleSheet.absoluteFill} facing="front" />
-        <LandmarkDetector onLandmarks={handleLandmarks} active cameraRef={cameraRef} />
+        {/* Visual background AND ml engine */}
+        <LandmarkDetector onLandmarks={handleLandmarks} active facing="front" />
 
         {/* Top bar */}
         <View style={styles.recTopBar}>

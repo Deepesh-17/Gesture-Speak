@@ -1,25 +1,18 @@
 // src/components/LandmarkDetector.js
 // ─────────────────────────────────────────────────────────────
-// MediaPipe Hands integration via a hidden WebView.
+// MediaPipe Hands + Camera integration via a hidden/visible WebView.
 //
-// Architecture:
-//  • expo-camera (CameraView) renders the live camera in the parent screen.
-//  • This WebView loads MediaPipe Hands JS and waits for frames.
-//  • The parent screen captures frames from expo-camera and sends them
-//    to the WebView via injectedJavaScript / postMessage.
-//  • Detected landmarks are posted back to RN via window.ReactNativeWebView.postMessage.
-//
-// WHY no getUserMedia in the WebView:
-//  Android WebViews loaded from an inline HTML string (source={{ html: ... }})
-//  run under a file:// / about:blank origin, which is NOT a secure context.
-//  getUserMedia requires a secure context (HTTPS or localhost) and is therefore
-//  always undefined in this situation — causing the "getUserMedia not available"
-//  error. The solution is to let expo-camera own the camera and feed frames
-//  to MediaPipe ourselves.
+// Architecture (v3 - Zero native code capture):
+//  • Android blocks getUserMedia in local WebViews by default (needs secure context).
+//  • We trick it by setting baseUrl: 'https://localhost'.
+//  • The WebView uses its own <video> tag and getUserMedia to stream 60fps
+//    directly into MediaPipe. 
+//  • No more expo-camera! No more takePictureAsync shutter sounds!
 // ─────────────────────────────────────────────────────────────
 import React, { useRef, useCallback, useEffect } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { WebView } from 'react-native-webview';
+import { Sentry } from '../utils/sentry';
 
 // ── MediaPipe HTML ────────────────────────────────────────────
 // The WebView only does ML inference. It exposes processFrame(dataUrl)
@@ -31,11 +24,11 @@ const MEDIAPIPE_HTML = `<!DOCTYPE html>
 <style>
   * { margin:0; padding:0; box-sizing:border-box; }
   body { background:#000; overflow:hidden; }
-  canvas { display:none; }
+  video { width: 100vw; height: 100vh; object-fit: cover; transform: scaleX(-1); }
 </style>
 </head>
 <body>
-<canvas id="canvas"></canvas>
+<video id="video" autoplay playsinline muted></video>
 <script>
 const HANDS_CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1646424915/hands.min.js';
 
@@ -54,30 +47,41 @@ function loadScript(src) {
 }
 
 let hands = null;
+const video = document.getElementById('video');
 let isProcessing = false;
-const canvas = document.getElementById('canvas');
-const ctx = canvas.getContext('2d');
 
-// Called by React Native with a base64 image data URL
-window.processFrame = async function(dataUrl) {
-  if (!hands || isProcessing) return;
-  isProcessing = true;
+async function startCamera(facingMode) {
   try {
-    const img = new Image();
-    img.onload = async () => {
-      canvas.width  = img.width;
-      canvas.height = img.height;
-      ctx.drawImage(img, 0, 0);
-      await hands.send({ image: canvas });
-      isProcessing = false;
-    };
-    img.onerror = () => { isProcessing = false; };
-    img.src = dataUrl;
+    if (video.srcObject) {
+      video.srcObject.getTracks().forEach(track => track.stop());
+      video.srcObject = null;
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: facingMode, width: { ideal: 640 }, height: { ideal: 480 } }
+    });
+    video.srcObject = stream;
+    return new Promise(resolve => {
+      video.onloadedmetadata = () => {
+        video.play();
+        resolve();
+      };
+    });
   } catch(e) {
-    isProcessing = false;
-    postMsg({ type: 'error', message: 'processFrame error: ' + e.message });
+    postMsg({ type: 'error', message: 'Camera error: ' + e.message });
   }
-};
+}
+
+async function processVideo() {
+  if (!hands || video.readyState < 2) {
+    requestAnimationFrame(processVideo);
+    return;
+  }
+  
+  if (window.isActive) {
+    await hands.send({ image: video });
+  }
+  requestAnimationFrame(processVideo);
+}
 
 async function init() {
   try {
@@ -110,6 +114,22 @@ async function init() {
   }
 }
 
+window.isActive = true;
+
+// React Native sends messages via injectedJavaScript postMessage to window
+window.addEventListener('message', async (e) => {
+  try {
+    const msg = JSON.parse(e.data);
+    if (msg.type === 'start_camera') {
+      video.style.transform = msg.facing === 'back' ? 'scaleX(1)' : 'scaleX(-1)';
+      await startCamera(msg.facing === 'back' ? 'environment' : 'user');
+      processVideo();
+    } else if (msg.type === 'set_active') {
+      window.isActive = msg.active;
+    }
+  } catch(err) {}
+});
+
 init();
 </script>
 </body>
@@ -137,13 +157,12 @@ function generateSimulatedLandmarks() {
 //   onLandmarks(landmarks|null)  – called with 21-point array or null
 //   active (bool)                – pause processing when false
 //   simulationMode (bool)        – use synthetic data (no camera needed)
-//   cameraRef (ref)              – ref to expo-camera's CameraView (optional,
-//                                  used to capture frames for MediaPipe)
+//   facing ('front'|'back')      – which camera to use
 export default function LandmarkDetector({
   onLandmarks,
   active = true,
   simulationMode = false,
-  cameraRef = null,
+  facing = 'front',
 }) {
   const webviewRef = useRef(null);
   const simTimerRef = useRef(null);
@@ -160,38 +179,20 @@ export default function LandmarkDetector({
     return () => clearInterval(simTimerRef.current);
   }, [simulationMode, active, onLandmarks]);
 
-  // ── Frame capture loop ───────────────────────────────────────
-  // When cameraRef is provided, capture a JPEG frame every ~200ms and
-  // inject it into the WebView for MediaPipe to process.
+  // ── Start Camera when ready or facing changes ───────────────
   useEffect(() => {
-    if (simulationMode || !active || !cameraRef) return;
+    if (simulationMode || !webviewReadyRef.current || !webviewRef.current) return;
+    
+    const msg = JSON.stringify({ type: 'start_camera', facing });
+    webviewRef.current.injectJavaScript(`window.postMessage('${msg}', '*'); true;`);
+  }, [simulationMode, facing, webviewReadyRef.current]);
 
-    const captureLoop = async () => {
-      if (!webviewReadyRef.current || !webviewRef.current) return;
-      try {
-        if (cameraRef.current && typeof cameraRef.current.takePictureAsync === 'function') {
-          const photo = await cameraRef.current.takePictureAsync({
-            base64: true,
-            quality: 0.3,       // low quality is fine for ML
-            skipProcessing: true,
-            exif: false,
-          });
-          if (photo?.base64 && webviewRef.current) {
-            const dataUrl = `data:image/jpeg;base64,${photo.base64}`;
-            // Inject frame into the WebView
-            webviewRef.current.injectJavaScript(
-              `window.processFrame(${JSON.stringify(dataUrl)}); true;`
-            );
-          }
-        }
-      } catch (_) {
-        // Silently ignore frame capture errors (camera may not be ready yet)
-      }
-    };
-
-    frameLoopRef.current = setInterval(captureLoop, 200);
-    return () => clearInterval(frameLoopRef.current);
-  }, [simulationMode, active, cameraRef]);
+  // ── Sync active state ─────────────────────────────────────────
+  useEffect(() => {
+    if (simulationMode || !webviewReadyRef.current || !webviewRef.current) return;
+    const msg = JSON.stringify({ type: 'set_active', active });
+    webviewRef.current.injectJavaScript(`window.postMessage('${msg}', '*'); true;`);
+  }, [active, simulationMode, webviewReadyRef.current]);
 
   // ── WebView message handler ──────────────────────────────────
   const handleMessage = useCallback((event) => {
@@ -201,6 +202,16 @@ export default function LandmarkDetector({
         case 'ready':
           webviewReadyRef.current = true;
           console.log('LandmarkDetector: MediaPipe ready');
+          Sentry.addBreadcrumb({
+            category: 'webview',
+            message: 'MediaPipe Hands loaded successfully',
+            level: 'info',
+          });
+          // Start the camera as soon as it's ready
+          if (!simulationMode && webviewRef.current) {
+            const msg = JSON.stringify({ type: 'start_camera', facing });
+            webviewRef.current.injectJavaScript(`window.postMessage('${msg}', '*'); true;`);
+          }
           break;
         case 'landmarks':
           if (active) onLandmarks?.(msg.data);
@@ -210,6 +221,12 @@ export default function LandmarkDetector({
           break;
         case 'error':
           console.warn('LandmarkDetector error:', msg.message);
+          Sentry.addBreadcrumb({
+            category: 'webview',
+            message: 'MediaPipe WebView error',
+            level: 'error',
+            data: { error: msg.message },
+          });
           break;
         default:
           break;
@@ -220,13 +237,13 @@ export default function LandmarkDetector({
   if (simulationMode) return null;
 
   return (
-    <View style={styles.container} pointerEvents="none">
+    <View style={styles.container}>
       <WebView
         ref={webviewRef}
-        source={{ html: MEDIAPIPE_HTML }}
+        // The magical baseUrl that makes Android allow getUserMedia
+        source={{ html: MEDIAPIPE_HTML, baseUrl: 'https://localhost' }}
         style={styles.webview}
         onMessage={handleMessage}
-        // No camera inside WebView — no permission handler needed
         javaScriptEnabled={true}
         domStorageEnabled={true}
         originWhitelist={['*']}
@@ -234,8 +251,9 @@ export default function LandmarkDetector({
         allowFileAccess={true}
         allowFileAccessFromFileURLs={true}
         allowUniversalAccessFromFileURLs={true}
-        androidLayerType="hardware"
-        pointerEvents="none"
+        // Required for getUserMedia permissions
+        mediaPlaybackRequiresUserAction={false}
+        allowsInlineMediaPlayback={true}
       />
     </View>
   );
@@ -243,12 +261,8 @@ export default function LandmarkDetector({
 
 const styles = StyleSheet.create({
   container: {
-    position: 'absolute',
-    top: 0, left: 0,
-    width: '100%',
-    height: '100%',
-    opacity: 0,           // fully hidden — expo-camera shows the real preview
-    pointerEvents: 'none',
+    ...StyleSheet.absoluteFillObject, // Fills the parent exactly like expo-camera did
+    backgroundColor: '#000',
   },
   webview: {
     flex: 1,

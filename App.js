@@ -1,10 +1,10 @@
-// App.js — Root entry point  v3
+// App.js — Root entry point  v4
 // ─────────────────────────────────────────────────────────────
 // Provider tree:
 //   GestureHandlerRootView
 //     → ErrorBoundary
 //       → ToastProvider       (in-app notifications)
-//         → AuthProvider      (Firebase auth)
+//         → AuthProvider      (Firebase auth + session-expired modal)
 //           → GestureProvider (gesture library + prefs)
 //             → RootNavigator (auth-gated screens)
 // ─────────────────────────────────────────────────────────────
@@ -21,10 +21,14 @@ import { AuthProvider }           from './src/context/AuthContext';
 import { GestureProvider }        from './src/context/GestureContext';
 import RootNavigator              from './src/navigation/RootNavigator';
 import { incrementCounter, STORAGE_KEYS } from './src/utils/storage';
+import { initSentry, Sentry }     from './src/utils/sentry';
+
+// Initialize Sentry before anything else renders
+initSentry();
 
 SplashScreenExpo.preventAutoHideAsync();
 
-export default function App() {
+function App() {
   const [appReady, setAppReady] = useState(false);
 
   useEffect(() => {
@@ -57,3 +61,6 @@ export default function App() {
     </GestureHandlerRootView>
   );
 }
+
+// Wrap with Sentry for automatic crash reporting
+export default Sentry.wrap(App);

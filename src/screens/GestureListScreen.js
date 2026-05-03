@@ -6,14 +6,17 @@
 //  - Sort by Name / Most Used / Recently Added
 //  - Tap-to-detail, swipe-to-delete (custom only)
 // ─────────────────────────────────────────────────────────────
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import {
-  View, Text, ScrollView, TouchableOpacity,
-  StyleSheet, Alert, TextInput, Animated,
+  View, Text, ScrollView, FlatList, TouchableOpacity,
+  StyleSheet, Alert, TextInput, Modal, ActivityIndicator,
 } from 'react-native';
 import { Ionicons }       from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import { BlurView }       from 'expo-blur';
 import { useGestures }    from '../context/GestureContext';
+import useGestureLibrary  from '../hooks/useGestureLibrary';
+import { useToast }       from '../components/Toast';
 import {
   GlassCard, EmptyState, GradientButton,
 } from '../components/UI';
@@ -26,11 +29,48 @@ const SORT_OPTIONS = [
 ];
 
 export default function GestureListScreen({ navigation }) {
-  const { allGestures, deleteGesture } = useGestures();
+  const { allGestures, deleteGesture, importGestures } = useGestures();
+  const { exportGestureLibrary, importGestureLibrary } = useGestureLibrary();
+  const { showToast } = useToast();
   const [filter,  setFilter]  = useState('all');
   const [sort,    setSort]    = useState('name');
   const [query,   setQuery]   = useState('');
   const [focused, setFocused] = useState(false);
+
+  // Import confirmation state
+  const [importLoading,   setImportLoading]   = useState(false);
+  const [importPending,   setImportPending]   = useState(null); // { gestures, count }
+  const [showImportModal, setShowImportModal] = useState(false);
+
+  const handleExport = async () => {
+    try {
+      await exportGestureLibrary();
+    } catch (e) {
+      showToast(e.message || 'Export failed', 'error');
+    }
+  };
+
+  const handleImport = async () => {
+    setImportLoading(true);
+    try {
+      const result = await importGestureLibrary();
+      if (!result) return; // cancelled
+      setImportPending(result);
+      setShowImportModal(true);
+    } catch (e) {
+      showToast(e.message || 'Import failed', 'error');
+    } finally {
+      setImportLoading(false);
+    }
+  };
+
+  const confirmImport = async () => {
+    if (!importPending) return;
+    setShowImportModal(false);
+    const added = await importGestures(importPending.gestures);
+    showToast(`✅ ${added} gesture${added !== 1 ? 's' : ''} imported!`, 'success');
+    setImportPending(null);
+  };
 
   // ── Filter + search + sort pipeline ─────────────────────
   const displayed = useMemo(() => {
@@ -105,19 +145,40 @@ export default function GestureListScreen({ navigation }) {
           <Text style={styles.title}>Gesture Library</Text>
           <Text style={styles.subtitle}>{allGestures.length} gestures ready</Text>
         </View>
-        <TouchableOpacity
-          style={styles.addBtn}
-          onPress={() => navigation.navigate('AddGesture')}
-          activeOpacity={0.8}
-        >
-          <LinearGradient
-            colors={[Colors.primary, Colors.secondary]}
-            style={styles.addGrad}
-            start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+        <View style={styles.headerActions}>
+          {/* Import */}
+          <TouchableOpacity
+            style={styles.headerBtn}
+            onPress={handleImport}
+            disabled={importLoading}
           >
-            <Ionicons name="add" size={22} color={Colors.bg} />
-          </LinearGradient>
-        </TouchableOpacity>
+            {importLoading
+              ? <ActivityIndicator size="small" color={Colors.primary} />
+              : <Ionicons name="download-outline" size={20} color={Colors.primary} />
+            }
+          </TouchableOpacity>
+          {/* Export */}
+          <TouchableOpacity
+            style={styles.headerBtn}
+            onPress={handleExport}
+          >
+            <Ionicons name="share-outline" size={20} color={Colors.secondary} />
+          </TouchableOpacity>
+          {/* Add */}
+          <TouchableOpacity
+            style={styles.addBtn}
+            onPress={() => navigation.navigate('AddGesture')}
+            activeOpacity={0.8}
+          >
+            <LinearGradient
+              colors={[Colors.primary, Colors.secondary]}
+              style={styles.addGrad}
+              start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+            >
+              <Ionicons name="add" size={22} color={Colors.bg} />
+            </LinearGradient>
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* ── Search bar ── */}
@@ -154,11 +215,7 @@ export default function GestureListScreen({ navigation }) {
       </View>
 
       {/* ── Sort row ── */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.sortRow}
-      >
+      <View style={styles.sortRow}>
         {SORT_OPTIONS.map(opt => (
           <TouchableOpacity
             key={opt.key}
@@ -171,16 +228,17 @@ export default function GestureListScreen({ navigation }) {
             </Text>
           </TouchableOpacity>
         ))}
-      </ScrollView>
+      </View>
 
       {/* ── List ── */}
-      <ScrollView
+      <FlatList
+        data={displayed}
+        keyExtractor={g => g.gesture_id}
         style={styles.scroll}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
-      >
-        {displayed.length === 0 ? (
+        ListEmptyComponent={
           <EmptyState
             icon={query ? '🔍' : filter === 'custom' ? '✋' : '🤷'}
             title={
@@ -208,21 +266,51 @@ export default function GestureListScreen({ navigation }) {
               )
             }
           />
-        ) : (
-          displayed.map((gesture, i) => (
-            <GestureRow
-              key={gesture.gesture_id}
-              gesture={gesture}
-              onPress={() =>
-                navigation.navigate('GestureDetail', { gestureId: gesture.gesture_id })
-              }
-              onEdit={() => navigation.navigate('EditGesture', { gesture })}
-              onDelete={() => handleDelete(gesture)}
-            />
-          ))
+        }
+        renderItem={({ item }) => (
+          <GestureRow
+            gesture={item}
+            onPress={() => navigation.navigate('GestureDetail', { gestureId: item.gesture_id })}
+            onEdit={() => navigation.navigate('EditGesture', { gesture: item })}
+            onDelete={() => handleDelete(item)}
+          />
         )}
-        <View style={{ height: 110 }} />
-      </ScrollView>
+        ListFooterComponent={<View style={{ height: 110 }} />}
+      />
+
+      {/* ── Import confirmation modal ── */}
+      <Modal
+        visible={showImportModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowImportModal(false)}
+      >
+        <View style={im.overlay}>
+          <BlurView intensity={20} tint="dark" style={StyleSheet.absoluteFill} />
+          <View style={im.card}>
+            <Text style={im.emoji}>📥</Text>
+            <Text style={im.title}>Import Gestures</Text>
+            <Text style={im.body}>
+              {importPending?.count ?? 0} gesture{(importPending?.count ?? 0) !== 1 ? 's' : ''} found.
+              Duplicates (same ID) will be skipped.
+            </Text>
+            <Text style={im.body}>
+              Do you want to add them to your library?
+            </Text>
+            <View style={im.btnRow}>
+              <TouchableOpacity
+                style={im.cancelBtn}
+                onPress={() => { setShowImportModal(false); setImportPending(null); }}
+              >
+                <Text style={im.cancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={im.confirmBtn} onPress={confirmImport}>
+                <Text style={im.confirmText}>Import</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -296,10 +384,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg, paddingTop: 58, paddingBottom: Spacing.md,
     borderBottomWidth: 1, borderBottomColor: Colors.border,
   },
-  title:    { ...Typography.h1 },
-  subtitle: { ...Typography.bodyS, marginTop: 2 },
-  addBtn:   { borderRadius: 14, overflow: 'hidden' },
-  addGrad:  { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  title:         { ...Typography.h1 },
+  subtitle:      { ...Typography.bodyS, marginTop: 2 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  headerBtn: {
+    width: 38, height: 38, borderRadius: 12,
+    backgroundColor: Colors.bgCard, borderWidth: 1, borderColor: Colors.border,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  addBtn:  { borderRadius: 14, overflow: 'hidden' },
+  addGrad: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
 
   searchWrap: {
     flexDirection: 'row', alignItems: 'center',
@@ -336,8 +430,8 @@ const styles = StyleSheet.create({
   countTextActive: { color: Colors.bg },
 
   sortRow: {
-    paddingHorizontal: Spacing.lg, paddingBottom: Spacing.sm, gap: 8,
-    flexDirection: 'row', alignItems: 'center',
+    paddingHorizontal: Spacing.lg, paddingBottom: Spacing.sm, paddingTop: Spacing.xs,
+    gap: 8, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap',
   },
   sortChip: {
     paddingHorizontal: 14, paddingVertical: 6, borderRadius: Radii.round,
@@ -385,4 +479,32 @@ const styles = StyleSheet.create({
 
   usageBar:     { height: 2, marginHorizontal: Spacing.md, marginBottom: Spacing.sm, backgroundColor: Colors.border, borderRadius: 1 },
   usageBarFill: { height: '100%', backgroundColor: Colors.primary + '70', borderRadius: 1 },
+});
+
+// Import confirmation modal styles
+const im = StyleSheet.create({
+  overlay: {
+    flex: 1, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.7)', padding: 32,
+  },
+  card: {
+    backgroundColor: '#12121A', borderRadius: 24,
+    borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)',
+    padding: 28, alignItems: 'center', width: '100%',
+  },
+  emoji:  { fontSize: 44, marginBottom: 12 },
+  title:  { ...Typography.h2, marginBottom: 10, textAlign: 'center' },
+  body:   { ...Typography.bodyM, textAlign: 'center', marginBottom: 6 },
+  btnRow: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.lg, width: '100%' },
+  cancelBtn: {
+    flex: 1, paddingVertical: 14, borderRadius: Radii.round,
+    backgroundColor: Colors.bgElevated, borderWidth: 1, borderColor: Colors.border,
+    alignItems: 'center',
+  },
+  cancelText:  { ...Typography.h3, color: Colors.textSecondary },
+  confirmBtn: {
+    flex: 2, paddingVertical: 14, borderRadius: Radii.round,
+    backgroundColor: Colors.primary, alignItems: 'center',
+  },
+  confirmText: { ...Typography.h3, color: Colors.bg, fontWeight: '700' },
 });

@@ -13,7 +13,7 @@ import {
 import { Colors, Typography, Spacing, Radii } from '../styles/theme';
 
 export default function LoginScreen({ navigation }) {
-  const { signIn, googleSignIn, loading, error, clearError } = useAuth();
+  const { signIn, googleSignIn, loading, authError: error, clearAuthError: clearError } = useAuth();
   const [email,    setEmail]    = useState('');
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);

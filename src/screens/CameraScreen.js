@@ -5,7 +5,7 @@ import {
   View, Text, StyleSheet, TouchableOpacity,
   Animated, Dimensions,
 } from 'react-native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import { useCameraPermissions } from 'expo-camera';
 import { Ionicons }       from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView }       from 'expo-blur';
@@ -25,8 +25,6 @@ const { width, height } = Dimensions.get('window');
 export default function CameraScreen() {
   const [permission, requestPermission] = useCameraPermissions();
   const { allGestures, prefs, incrementUsage } = useGestures();
-
-  const cameraRef = useRef(null);
 
   const [facing,       setFacing]       = useState(prefs.cameraFacing ?? 'front');
   const [paused,       setPaused]       = useState(false);
@@ -86,15 +84,17 @@ export default function CameraScreen() {
 
   return (
     <View style={styles.container} onLayout={e => setCamSize({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}>
-      <CameraView ref={cameraRef} style={StyleSheet.absoluteFill} facing={facing} />
+      
+      {/* Visual background AND ml engine */}
+      <LandmarkDetector onLandmarks={handleLandmarks} active={!paused} facing={facing} />
 
-      {showOverlay && rawLandmarks && (
-        <LandmarkOverlay landmarks={rawLandmarks} width={camSize.width} height={camSize.height}
-          mirrored={facing === 'front'}
-          color={detection ? getConfidenceColor(detection.confidence) : Colors.primary} />
-      )}
-
-      <LandmarkDetector onLandmarks={handleLandmarks} active={!paused} cameraRef={cameraRef} />
+      {/* React Native UI Overlays (PointerEvents="none" where applicable) */}
+      <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+        {showOverlay && rawLandmarks && (
+          <LandmarkOverlay landmarks={rawLandmarks} width={camSize.width} height={camSize.height}
+            mirrored={facing === 'front'}
+            color={detection ? getConfidenceColor(detection.confidence) : Colors.primary} />
+        )}
 
       {!handVisible && !detection && !paused && (
         <View style={styles.handGuide} pointerEvents="none">
@@ -135,7 +135,7 @@ export default function CameraScreen() {
 
       {/* Top bar */}
       <View style={styles.topBar}>
-        <BlurView intensity={30} tint="dark" style={styles.topBlur}>
+        <View style={styles.topBlur}>
           <View style={styles.topRow}>
             <Text style={styles.topTitle}>🤟 Live Detection</Text>
             <View style={styles.topRight}>
@@ -150,12 +150,12 @@ export default function CameraScreen() {
               </TouchableOpacity>
             </View>
           </View>
-        </BlurView>
+        </View>
       </View>
 
       {/* Bottom bar */}
       <View style={styles.bottomBar}>
-        <BlurView intensity={45} tint="dark" style={styles.bottomBlur}>
+        <View style={styles.bottomBlur}>
           <View style={styles.bottomRow}>
             <TouchableOpacity style={[styles.ctrlBtn, paused && styles.ctrlBtnActive]} onPress={() => { setPaused(p => !p); haptics.select(); }}>
               <Ionicons name={paused ? 'play' : 'pause'} size={20} color={paused ? Colors.bg : Colors.textPrimary} />
@@ -183,7 +183,9 @@ export default function CameraScreen() {
             <View style={[styles.statusDot, { backgroundColor: handVisible ? Colors.success : Colors.textMuted }]} />
             <Text style={styles.statusText}>{paused ? 'Paused' : handVisible ? 'Hand detected' : 'No hand in frame'}</Text>
           </View>
-        </BlurView>
+        </View>
+      </View>
+      
       </View>
     </View>
   );
@@ -213,7 +215,7 @@ const styles = StyleSheet.create({
   confBg:      { height: 4, borderRadius: 2, backgroundColor: Colors.border },
   confFill:    { height: '100%', borderRadius: 2 },
   topBar:    { position: 'absolute', top: 0, left: 0, right: 0 },
-  topBlur:   { paddingTop: 52, paddingBottom: 12, paddingHorizontal: Spacing.md },
+  topBlur:   { paddingTop: 52, paddingBottom: 12, paddingHorizontal: Spacing.md, backgroundColor: 'rgba(0,0,0,0.55)' },
   topRow:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   topTitle:  { ...Typography.h2 },
   topRight:  { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -222,7 +224,7 @@ const styles = StyleSheet.create({
   iconBtn:   { width: 36, height: 36, borderRadius: 10, backgroundColor: Colors.bgCard + '90', alignItems: 'center', justifyContent: 'center' },
   iconBtnActive: { backgroundColor: Colors.primaryGlow, borderWidth: 1, borderColor: Colors.primaryBorder },
   bottomBar:  { position: 'absolute', bottom: 0, left: 0, right: 0 },
-  bottomBlur: { paddingBottom: 40, paddingTop: 16, paddingHorizontal: Spacing.xl },
+  bottomBlur: { paddingBottom: 90, paddingTop: 16, paddingHorizontal: Spacing.xl, backgroundColor: 'rgba(0,0,0,0.75)' },
   bottomRow:  { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
   ctrlBtn:    { width: 48, height: 48, borderRadius: 24, backgroundColor: Colors.bgCard + 'CC', borderWidth: 1, borderColor: Colors.border, alignItems: 'center', justifyContent: 'center' },
   ctrlBtnActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },

@@ -54,11 +54,16 @@ const SLIDES = [
   },
 ];
 
-export default function OnboardingScreen() {
+export default function OnboardingScreen({ onComplete }) {
   const { completeOnboarding } = useOnboarding();
   const listRef  = useRef(null);
   const scrollX  = useRef(new Animated.Value(0)).current;
   const [current, setCurrent] = useState(0);
+
+  const handleComplete = useCallback(async () => {
+    await completeOnboarding(); // saves to AsyncStorage
+    onComplete?.();             // updates RootNavigator state → switches screen
+  }, [completeOnboarding, onComplete]);
 
   const goNext = useCallback(() => {
     if (current < SLIDES.length - 1) {
@@ -66,10 +71,9 @@ export default function OnboardingScreen() {
       listRef.current?.scrollToIndex({ index: next, animated: true });
       setCurrent(next);
     } else {
-      completeOnboarding();
-      // RootNavigator re-renders automatically when onboardingDone → true
+      handleComplete();
     }
-  }, [current, completeOnboarding]);
+  }, [current, handleComplete]);
 
   const onViewableItemsChanged = useRef(({ viewableItems }) => {
     if (viewableItems.length > 0) {
@@ -194,7 +198,7 @@ export default function OnboardingScreen() {
         {current < SLIDES.length - 1 && (
           <TouchableOpacity
             style={styles.skip}
-            onPress={() => completeOnboarding()}
+            onPress={handleComplete}
           >
             <Text style={styles.skipText}>Skip</Text>
           </TouchableOpacity>

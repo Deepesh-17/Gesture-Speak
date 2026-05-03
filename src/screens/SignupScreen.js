@@ -10,7 +10,7 @@ import { GradientButton, InputField, TopBar } from '../components/UI';
 import { Colors, Typography, Spacing, Radii } from '../styles/theme';
 
 export default function SignupScreen({ navigation }) {
-  const { signUp, loading, error, clearError } = useAuth();
+  const { signUp, loading, authError: error, clearAuthError: clearError } = useAuth();
   const [name,     setName]     = useState('');
   const [email,    setEmail]    = useState('');
   const [password, setPassword] = useState('');

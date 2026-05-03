@@ -33,10 +33,10 @@ const FADE = {
 };
 
 export default function RootNavigator() {
-  const { user, loading: authLoading }           = useAuth();
+  const { user, authReady }                      = useAuth();
   const { onboardingDone, loading: obLoading }   = useOnboarding();
 
-  const loading = authLoading || obLoading;
+  const loading = !authReady || obLoading;
 
   if (loading) {
     return (
@@ -59,7 +59,9 @@ export default function RootNavigator() {
           <Root.Screen name="Auth" component={AuthNavigator} />
         ) : !onboardingDone ? (
           // ── Authenticated, first run ──────────────────────
-          <Root.Screen name="Onboarding" component={OnboardingScreen} />
+          <Root.Screen name="Onboarding">
+            {(props) => <OnboardingScreen {...props} onComplete={completeOnboarding} />}
+          </Root.Screen>
         ) : (
           // ── Authenticated, returning user ─────────────────
           <Root.Screen name="App" component={AppNavigator} />

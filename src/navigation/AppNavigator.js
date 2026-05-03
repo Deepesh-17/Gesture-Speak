@@ -64,9 +64,6 @@ export default function AppNavigator() {
       screenOptions={{
         headerShown: false,
         tabBarStyle: tabStyles.bar,
-        tabBarBackground: () => (
-          <BlurView intensity={60} tint="dark" style={StyleSheet.absoluteFill} />
-        ),
         tabBarShowLabel: false,
       }}
     >
@@ -109,8 +106,8 @@ const tabStyles = StyleSheet.create({
     height: 80,
     borderTopWidth: 1,
     borderTopColor: Colors.border,
-    backgroundColor: 'transparent',
-    elevation: 0,
+    backgroundColor: Colors.bgCard,
+    elevation: 8,
   },
   iconWrap: {
     alignItems: 'center',
