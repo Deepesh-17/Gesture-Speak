@@ -1,0 +1,20 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": false,
+    "baseUrl": ".",
+    "paths": {
+      "@screens/*":    ["src/screens/*"],
+      "@components/*": ["src/components/*"],
+      "@context/*":    ["src/context/*"],
+      "@hooks/*":      ["src/hooks/*"],
+      "@engine/*":     ["src/engine/*"],
+      "@data/*":       ["src/data/*"],
+      "@styles/*":     ["src/styles/*"],
+      "@utils/*":      ["src/utils/*"],
+      "@navigation/*": ["src/navigation/*"]
+    }
+  },
+  "include": ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx"],
+  "exclude": ["node_modules"]
+}

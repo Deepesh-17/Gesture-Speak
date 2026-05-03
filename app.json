@@ -1,29 +1,94 @@
 {
   "expo": {
-    "name": "Sign",
-    "slug": "Sign",
+    "name": "GestureSpeak",
+    "slug": "gesture-speak",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
-    "newArchEnabled": true,
+    "userInterfaceStyle": "dark",
     "splash": {
-      "image": "./assets/splash-icon.png",
+      "image": "./assets/splash.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#0A0A0F"
     },
+    "assetBundlePatterns": [
+      "**/*"
+    ],
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": false,
+      "bundleIdentifier": "com.gesturespeak.app",
+      "infoPlist": {
+        "NSCameraUsageDescription": "GestureSpeak uses your camera to detect hand gestures in real time.",
+        "NSMicrophoneUsageDescription": "Microphone access may be used for audio feedback.",
+        "NSMotionUsageDescription": "Motion data may be used for gesture enhancement."
+      }
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "backgroundColor": "#0A0A0F"
       },
-      "edgeToEdgeEnabled": true
+      "package": "com.gesturespeak.app",
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.VIBRATE",
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE"
+      ],
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "gesturespeak"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        }
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow GestureSpeak to access your camera for real-time hand gesture detection."
+        }
+      ],
+      "expo-font",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "compileSdkVersion": 34,
+            "targetSdkVersion": 34,
+            "buildToolsVersion": "34.0.0",
+            "usesCleartextTraffic": true
+          },
+          "ios": {
+            "deploymentTarget": "15.1"
+          }
+        }
+      ]
+    ],
+    "extra": {
+      "firebaseApiKey": "AIzaSyCwTM8WGGPZDkjXTmkX2---bzgapi8i5ig",
+      "firebaseAuthDomain": "signifyy.firebaseapp.com",
+      "firebaseProjectId": "signifyy",
+      "firebaseStorageBucket": "signifyy.firebasestorage.app",
+      "firebaseMessagingSenderId": "1089508086662",
+      "firebaseAppId": "1:1089508086662:web:916fecdc1eae720513d207",
+      "googleWebClientId": "1089508086662-pnake9t135mr2ne1fa1ouhvuve5qiet2.apps.googleusercontent.com",
+      "eas": {
+        "projectId": "a69cefd5-3997-42b8-9819-3cf48a26885b"
+      }
+    },
+    "scheme": "gesturespeak"
   }
 }

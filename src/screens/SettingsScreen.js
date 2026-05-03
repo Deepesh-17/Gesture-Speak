@@ -1,0 +1,313 @@
+// src/screens/SettingsScreen.js
+import React, { useState } from 'react';
+import {
+  View, Text, ScrollView, TouchableOpacity,
+  StyleSheet, Switch, Alert,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useAuth }     from '../context/AuthContext';
+import { useGestures } from '../context/GestureContext';
+import { GlassCard, SectionHeader } from '../components/UI';
+import { useToast } from '../components/Toast';
+import { shareGestures } from '../utils/gestureExport';
+import { Colors, Typography, Spacing, Radii } from '../styles/theme';
+
+export default function SettingsScreen({ navigation }) {
+  const { user, signOut } = useAuth();
+  const { showToast }    = useToast();
+  const [versionTaps, setVersionTaps] = React.useState(0);
+  const tapTimeoutRef = React.useRef(null);
+
+  const handleVersionTap = () => {
+    const newCount = versionTaps + 1;
+    setVersionTaps(newCount);
+    clearTimeout(tapTimeoutRef.current);
+    tapTimeoutRef.current = setTimeout(() => setVersionTaps(0), 2000);
+    if (newCount === 5) {
+      setVersionTaps(0);
+      showToast('🛠️ Developer mode unlocked!', 'info');
+      navigation.navigate('AdminRecorder');
+    } else if (newCount >= 2) {
+      showToast(`${5 - newCount} more taps to unlock dev tools`, 'info');
+    }
+  };
+  const { prefs, updatePrefs, allGestures, customGestures } = useGestures();
+
+  const handleExport = async () => {
+    if (customGestures.length === 0) {
+      showToast('No custom gestures to export', 'info');
+      return;
+    }
+    const result = await shareGestures(customGestures);
+    if (!result.success) showToast('Export failed: ' + result.error, 'error');
+  };
+
+  const handleSignOut = () => {
+    Alert.alert('Sign Out', 'Are you sure you want to sign out?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Sign Out', style: 'destructive', onPress: signOut },
+    ]);
+  };
+
+  const SettingRow = ({ icon, label, sublabel, right, onPress, danger }) => (
+    <TouchableOpacity
+      style={styles.settingRow}
+      onPress={onPress}
+      activeOpacity={onPress ? 0.7 : 1}
+      disabled={!onPress}
+    >
+      <View style={[styles.iconWrap, danger && styles.iconWrapDanger]}>
+        <Ionicons name={icon} size={18} color={danger ? Colors.error : Colors.primary} />
+      </View>
+      <View style={styles.settingText}>
+        <Text style={[styles.settingLabel, danger && { color: Colors.error }]}>{label}</Text>
+        {sublabel && <Text style={styles.settingSub}>{sublabel}</Text>}
+      </View>
+      {right ?? (onPress && (
+        <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
+      ))}
+    </TouchableOpacity>
+  );
+
+  const LanguageOption = ({ code, flag, name }) => {
+    const active = prefs.language === code;
+    return (
+      <TouchableOpacity
+        style={[styles.langOption, active && styles.langOptionActive]}
+        onPress={() => updatePrefs({ language: code })}
+      >
+        <Text style={styles.langFlag}>{flag}</Text>
+        <Text style={[styles.langName, active && styles.langNameActive]}>{name}</Text>
+        {active && <Ionicons name="checkmark-circle" size={18} color={Colors.primary} style={{ marginLeft: 'auto' }} />}
+      </TouchableOpacity>
+    );
+  };
+
+  return (
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
+    >
+      {/* ── Header ── */}
+      <View style={styles.header}>
+        <Text style={styles.title}>Settings</Text>
+      </View>
+
+      {/* ── Profile card ── */}
+      <GlassCard style={styles.profileCard}>
+        <LinearGradient
+          colors={[Colors.primary, Colors.secondary]}
+          style={styles.avatarGrad}
+          start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+        >
+          <Text style={styles.avatarText}>
+            {(user?.displayName?.[0] ?? user?.email?.[0] ?? '?').toUpperCase()}
+          </Text>
+        </LinearGradient>
+        <View style={styles.profileInfo}>
+          <Text style={styles.profileName}>{user?.displayName ?? 'User'}</Text>
+          <Text style={styles.profileEmail}>{user?.email}</Text>
+        </View>
+        <View style={styles.profileStats}>
+          <Text style={styles.statNum}>{allGestures.length}</Text>
+          <Text style={styles.statLabel}>Gestures</Text>
+        </View>
+      </GlassCard>
+
+      {/* ── Language ── */}
+      <SectionHeader title="Language & Speech" style={styles.section} />
+      <GlassCard style={styles.card}>
+        <LanguageOption code="en" flag="🇬🇧" name="English" />
+        <View style={styles.divider} />
+        <LanguageOption code="hi" flag="🇮🇳" name="Hindi (हिंदी)" />
+      </GlassCard>
+
+      {/* ── TTS ── */}
+      <SectionHeader title="Text-to-Speech" style={styles.section} />
+      <GlassCard style={styles.card}>
+        <SettingRow
+          icon="volume-high-outline"
+          label="Enable TTS"
+          sublabel="Read detected gestures aloud"
+          right={
+            <Switch
+              value={prefs.ttsEnabled}
+              onValueChange={(v) => updatePrefs({ ttsEnabled: v })}
+              trackColor={{ false: Colors.border, true: Colors.primaryDim }}
+              thumbColor={prefs.ttsEnabled ? Colors.primary : Colors.textMuted}
+            />
+          }
+        />
+        <View style={styles.divider} />
+        <SettingRow
+          icon="flash-outline"
+          label="Auto-Speak"
+          sublabel="Speak immediately on detection"
+          right={
+            <Switch
+              value={prefs.autoSpeak}
+              onValueChange={(v) => updatePrefs({ autoSpeak: v })}
+              trackColor={{ false: Colors.border, true: Colors.primaryDim }}
+              thumbColor={prefs.autoSpeak ? Colors.primary : Colors.textMuted}
+            />
+          }
+        />
+      </GlassCard>
+
+      {/* ── Detection ── */}
+      <SectionHeader title="Detection" style={styles.section} />
+      <GlassCard style={styles.card}>
+        <SettingRow
+          icon="phone-portrait-outline"
+          label="Haptic Feedback"
+          sublabel="Vibrate on gesture detection"
+          right={
+            <Switch
+              value={prefs.hapticFeedback}
+              onValueChange={(v) => updatePrefs({ hapticFeedback: v })}
+              trackColor={{ false: Colors.border, true: Colors.primaryDim }}
+              thumbColor={prefs.hapticFeedback ? Colors.primary : Colors.textMuted}
+            />
+          }
+        />
+        <View style={styles.divider} />
+        {/* Confidence threshold */}
+        <View style={styles.settingRow}>
+          <View style={styles.iconWrap}>
+            <Ionicons name="analytics-outline" size={18} color={Colors.primary} />
+          </View>
+          <View style={styles.settingText}>
+            <Text style={styles.settingLabel}>Min. Confidence</Text>
+            <Text style={styles.settingSub}>{prefs.confidenceThreshold}% threshold</Text>
+          </View>
+          <View style={styles.threshRow}>
+            <TouchableOpacity
+              onPress={() => updatePrefs({ confidenceThreshold: Math.max(30, prefs.confidenceThreshold - 5) })}
+              style={styles.threshBtn}
+            >
+              <Ionicons name="remove" size={16} color={Colors.textPrimary} />
+            </TouchableOpacity>
+            <Text style={styles.threshValue}>{prefs.confidenceThreshold}</Text>
+            <TouchableOpacity
+              onPress={() => updatePrefs({ confidenceThreshold: Math.min(90, prefs.confidenceThreshold + 5) })}
+              style={styles.threshBtn}
+            >
+              <Ionicons name="add" size={16} color={Colors.textPrimary} />
+            </TouchableOpacity>
+          </View>
+        </View>
+      </GlassCard>
+
+      {/* ── Library stats ── */}
+      <SectionHeader title="Gesture Library" style={styles.section} />
+      <View style={styles.statsRow}>
+        {[
+          { label: 'Default', value: allGestures.filter(g => g.type === 'default').length, color: Colors.secondary },
+          { label: 'Custom',  value: customGestures.length, color: Colors.primary },
+          { label: 'Total',   value: allGestures.length, color: Colors.success },
+        ].map(s => (
+          <GlassCard key={s.label} style={styles.statCard}>
+            <Text style={[styles.bigStat, { color: s.color }]}>{s.value}</Text>
+            <Text style={styles.statCardLabel}>{s.label}</Text>
+          </GlassCard>
+        ))}
+      </View>
+
+      {/* ── About ── */}
+      <SectionHeader title="About" style={styles.section} />
+      <GlassCard style={styles.card}>
+        <TouchableOpacity onPress={handleVersionTap} activeOpacity={0.7}>
+          <SettingRow
+            icon="information-circle-outline"
+            label="Version"
+            sublabel={`GestureSpeak v1.0.0${versionTaps > 0 ? ` (${versionTaps}/5)` : ''}`}
+          />
+        </TouchableOpacity>
+        <View style={styles.divider} />
+        <SettingRow icon="code-slash-outline" label="Tech Stack" sublabel="Expo • MediaPipe • Firebase" />
+      </GlassCard>
+
+      {/* ── Sign out ── */}
+      <GlassCard style={[styles.card, { marginTop: Spacing.lg }]}>
+        <SettingRow
+          icon="log-out-outline"
+          label="Sign Out"
+          onPress={handleSignOut}
+          danger
+        />
+      </GlassCard>
+
+      {/* ── Backup / Export ── */}
+      <SectionHeader title="Backup" style={styles.section} />
+      <GlassCard style={styles.card}>
+        <SettingRow
+          icon="share-outline"
+          label="Export Custom Gestures"
+          sublabel={customGestures.length > 0 ? `${customGestures.length} gestures ready to share` : 'No custom gestures yet'}
+          onPress={handleExport}
+        />
+      </GlassCard>
+
+      <View style={{ height: 100 }} />
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: Colors.bg },
+  content:   { padding: Spacing.lg, paddingTop: 60 },
+
+  header: { marginBottom: Spacing.lg },
+  title:  { ...Typography.h1 },
+
+  profileCard: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, marginBottom: Spacing.xl },
+  avatarGrad:  { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
+  avatarText:  { fontSize: 22, fontWeight: '700', color: Colors.bg },
+  profileInfo: { flex: 1 },
+  profileName: { ...Typography.h3 },
+  profileEmail:{ ...Typography.bodyS, marginTop: 2 },
+  profileStats:{ alignItems: 'center' },
+  statNum:     { ...Typography.h2, color: Colors.primary },
+  statLabel:   { ...Typography.labelXS },
+
+  section:     { marginBottom: Spacing.sm, marginTop: Spacing.lg },
+  card:        { padding: 0, overflow: 'hidden' },
+  divider:     { height: 1, backgroundColor: Colors.border, marginLeft: 56 },
+
+  settingRow: {
+    flexDirection: 'row', alignItems: 'center',
+    paddingHorizontal: Spacing.md, paddingVertical: 14, gap: Spacing.sm,
+  },
+  iconWrap:       {
+    width: 32, height: 32, borderRadius: 10,
+    backgroundColor: Colors.primaryGlow, borderWidth: 1, borderColor: Colors.primaryBorder,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  iconWrapDanger: { backgroundColor: Colors.errorGlow, borderColor: Colors.error + '40' },
+  settingText:    { flex: 1 },
+  settingLabel:   { ...Typography.h3, fontSize: 14 },
+  settingSub:     { ...Typography.bodyS, marginTop: 1 },
+
+  langOption: {
+    flexDirection: 'row', alignItems: 'center', gap: Spacing.sm,
+    paddingHorizontal: Spacing.md, paddingVertical: 14,
+  },
+  langOptionActive: { backgroundColor: Colors.primaryGlow },
+  langFlag:         { fontSize: 24 },
+  langName:         { ...Typography.bodyM, flex: 1 },
+  langNameActive:   { color: Colors.primary, fontWeight: '600' },
+
+  threshRow:  { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  threshBtn:  {
+    width: 28, height: 28, borderRadius: 8,
+    backgroundColor: Colors.bgElevated, alignItems: 'center', justifyContent: 'center',
+  },
+  threshValue: { ...Typography.h3, color: Colors.primary, width: 32, textAlign: 'center' },
+
+  statsRow: { flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.sm },
+  statCard: { flex: 1, alignItems: 'center', paddingVertical: Spacing.md },
+  bigStat:  { ...Typography.displayM },
+  statCardLabel: { ...Typography.labelM, marginTop: 2 },
+});

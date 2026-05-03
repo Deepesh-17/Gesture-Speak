@@ -1,0 +1,24 @@
+# android/gradle.properties additions
+# ─────────────────────────────────────────────────────────────
+# These should be merged into your android/gradle.properties
+# after running: npx expo prebuild
+# ─────────────────────────────────────────────────────────────
+
+# Increase JVM heap for large builds
+org.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=512m
+
+# Enable Gradle build cache
+org.gradle.caching=true
+
+# Enable parallel builds
+org.gradle.parallel=true
+
+# Android config
+android.useAndroidX=true
+android.enableJetifier=true
+
+# Hermes JS engine (recommended for Expo 51)
+hermesEnabled=true
+
+# Flipper debug tools (disable for release builds)
+FLIPPER_VERSION=0.182.0
