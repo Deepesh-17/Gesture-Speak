@@ -8,12 +8,12 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import {
-  GradientButton, GhostButton, InputField, Divider,
+  GradientButton, GhostButton, InputField,
 } from '../components/UI';
 import { Colors, Typography, Spacing, Radii } from '../styles/theme';
 
 export default function LoginScreen({ navigation }) {
-  const { signIn, googleSignIn, loading, authError: error, clearAuthError: clearError } = useAuth();
+  const { signIn, loading, authError: error, clearAuthError: clearError } = useAuth();
   const [email,    setEmail]    = useState('');
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
@@ -40,11 +40,6 @@ export default function LoginScreen({ navigation }) {
     if (!res.success) shake();
   };
 
-  const handleGoogle = async () => {
-    clearError();
-    const res = await googleSignIn();
-    if (!res.success) shake();
-  };
 
   const displayError = localErr || error;
 
@@ -125,16 +120,6 @@ export default function LoginScreen({ navigation }) {
             style={{ marginBottom: Spacing.md }}
           />
 
-          <Divider label="or continue with" />
-
-          {/* Google */}
-          <GhostButton
-            title="Continue with Google"
-            icon="logo-google"
-            onPress={handleGoogle}
-            color={Colors.textSecondary}
-            style={styles.googleBtn}
-          />
         </Animated.View>
 
         {/* Footer */}
@@ -184,8 +169,6 @@ const styles = StyleSheet.create({
 
   forgotBtn:  { alignSelf: 'flex-end', marginTop: -8, marginBottom: Spacing.lg },
   forgotText: { ...Typography.bodyS, color: Colors.primary },
-
-  googleBtn: { width: '100%' },
 
   footer:     { flexDirection: 'row', justifyContent: 'center', marginTop: 'auto', paddingTop: Spacing.lg },
   footerText: { ...Typography.bodyM },

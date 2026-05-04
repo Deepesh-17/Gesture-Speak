@@ -34,7 +34,7 @@ const FADE = {
 
 export default function RootNavigator() {
   const { user, authReady }                      = useAuth();
-  const { onboardingDone, loading: obLoading }   = useOnboarding();
+  const { onboardingDone, loading: obLoading, completeOnboarding } = useOnboarding();
 
   const loading = !authReady || obLoading;
 

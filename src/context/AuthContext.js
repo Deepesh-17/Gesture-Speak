@@ -1,7 +1,7 @@
 // src/context/AuthContext.js
 // ─────────────────────────────────────────────────────────────
 // Provides: user, loading, authError, clearAuthError,
-//           signIn, signUp, signOut, googleSignIn,
+//           signIn, signUp, signOut,
 //           reauthenticate, deleteAccount,
 //           sessionExpired, clearSessionExpired
 // ─────────────────────────────────────────────────────────────
@@ -17,16 +17,13 @@ import {
   signOut as firebaseSignOut,
   onAuthStateChanged,
   onIdTokenChanged,
-  GoogleAuthProvider,
-  signInWithCredential,
   updateProfile,
   EmailAuthProvider,
   reauthenticateWithCredential,
   deleteUser,
 } from 'firebase/auth';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { GoogleSignin } from '@react-native-google-signin/google-signin';
-import Constants from 'expo-constants';
+
 import { auth } from '../utils/firebase';
 import { firebaseErrorMessage } from '../utils/firebaseErrorMessage';
 import { Sentry } from '../utils/sentry';
@@ -46,9 +43,7 @@ const ALL_STORAGE_KEYS = [
 
 const AuthContext = createContext(null);
 
-GoogleSignin.configure({
-  webClientId: Constants.expoConfig?.extra?.googleWebClientId,
-});
+
 
 // ── Session-Expired Modal ─────────────────────────────────────
 function SessionExpiredModal({ visible, onSignIn }) {
@@ -183,31 +178,11 @@ export function AuthProvider({ children }) {
     }
   };
 
-  // ── Google sign-in ───────────────────────────────────────
-  const googleSignIn = async () => {
-    setLoading(true);
-    setAuthError(null);
-    try {
-      await GoogleSignin.hasPlayServices();
-      const { idToken } = await GoogleSignin.signIn();
-      const credential  = GoogleAuthProvider.credential(idToken);
-      await signInWithCredential(auth, credential);
-      return { success: true };
-    } catch (e) {
-      const msg = firebaseErrorMessage(e) || 'Google sign-in failed. Please try again.';
-      setAuthError(msg);
-      return { success: false, error: msg };
-    } finally {
-      setLoading(false);
-    }
-  };
-
   // ── Sign out ─────────────────────────────────────────────
   const signOut = async () => {
     setSessionExpired(false);
     try {
       await firebaseSignOut(auth);
-      try { await GoogleSignin.signOut(); } catch (_) {}
     } catch (e) {
       console.warn('Sign-out error:', e);
     }
@@ -221,14 +196,13 @@ export function AuthProvider({ children }) {
         code: 'auth/no-email',
       });
     }
-    // Detect Google-only accounts (no password provider)
     const hasPasswordProvider = currentUser.providerData.some(
       (p) => p.providerId === 'password'
     );
     if (!hasPasswordProvider) {
       throw Object.assign(
-        new Error('Google-only account cannot re-authenticate with a password.'),
-        { code: 'auth/google-only' }
+        new Error('This account does not support password re-authentication.'),
+        { code: 'auth/no-password-provider' }
       );
     }
     const credential = EmailAuthProvider.credential(currentUser.email, password);
@@ -274,7 +248,6 @@ export function AuthProvider({ children }) {
       signIn,
       signUp,
       signOut,
-      googleSignIn,
       reauthenticate,
       deleteAccount,
     }}>
